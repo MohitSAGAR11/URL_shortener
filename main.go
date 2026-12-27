@@ -29,11 +29,8 @@ const shortCodeLen = 8
 func hashURL(originalURL string) string {
 	hasher := md5.New()
 	hasher.Write([]byte(originalURL)) // it converts the originalURL string to a byte slice
-	fmt.Println("hasher: ", hasher)
 	data := hasher.Sum(nil)
-	hash := hex.EncodeToString(data)
-	fmt.Println("final string: ", hash[:shortCodeLen])
-	return hash
+	return hex.EncodeToString(data)
 }
 
 // createURL stores originalURL under the shortest prefix of its hash that no

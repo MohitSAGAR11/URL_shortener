@@ -5,8 +5,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -122,5 +124,23 @@ func TestUnknownCodeWritesOnlyThe404(t *testing.T) {
 	}
 	if got := rec.Header().Get("Location"); got != "" {
 		t.Errorf("Location = %q, want none", got)
+	}
+}
+
+func TestRequestsPrintNothing(t *testing.T) {
+	resetDB(t)
+	read, write, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout := os.Stdout
+	os.Stdout = write
+	defer func() { os.Stdout = stdout }()
+
+	getRedirect(shorten(t, "https://example.com"))
+	write.Close()
+
+	if out, err := io.ReadAll(read); err != nil || len(out) != 0 {
+		t.Errorf("stdout = %q, %v; want nothing", out, err)
 	}
 }
