@@ -109,6 +109,7 @@ func redirectUrlHandler(w http.ResponseWriter, r *http.Request) {
 	url, err := getURL(id)
 	if err != nil {
 		http.Error(w, "Invalid request", http.StatusNotFound)
+		return
 	}
 	http.Redirect(w, r, url.OriginalURL, http.StatusFound)
 }

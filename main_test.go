@@ -111,3 +111,16 @@ func TestEveryPrefixTakenAnswers500(t *testing.T) {
 		t.Errorf("status = %d, body %q; want 500", rec.Code, rec.Body)
 	}
 }
+
+func TestUnknownCodeWritesOnlyThe404(t *testing.T) {
+	resetDB(t)
+
+	rec := getRedirect("missing")
+
+	if rec.Code != http.StatusNotFound || rec.Body.String() != "Invalid request\n" {
+		t.Errorf("status %d, body %q", rec.Code, rec.Body)
+	}
+	if got := rec.Header().Get("Location"); got != "" {
+		t.Errorf("Location = %q, want none", got)
+	}
+}
