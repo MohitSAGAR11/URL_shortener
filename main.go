@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"sync"
 	"time"
 )
 
@@ -17,7 +18,11 @@ type URL struct {
 	CreationDate time.Time `json:"creation_date"`
 }
 
-var urlDB = make(map[string]URL)
+// urlMu guards urlDB, which every request handler reads or writes.
+var (
+	urlMu sync.RWMutex
+	urlDB = make(map[string]URL)
+)
 
 func generateShortURL(OriginalURL string) string {
 	hasher := md5.New()
@@ -32,6 +37,8 @@ func generateShortURL(OriginalURL string) string {
 func createURL(originalURL string) string {
 	shortURL := generateShortURL(originalURL)
 	id := shortURL // using the short URL as the ID for simplicity
+	urlMu.Lock()
+	defer urlMu.Unlock()
 	urlDB[id] = URL{
 		ID:           id,
 		OriginalURL:  originalURL,
@@ -42,6 +49,8 @@ func createURL(originalURL string) string {
 }
 
 func getURL(id string) (URL, error) {
+	urlMu.RLock()
+	defer urlMu.RUnlock()
 	url, ok := urlDB[id]
 	if !ok {
 		return URL{}, errors.New("URL not found")

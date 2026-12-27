@@ -1,0 +1,63 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+)
+
+func postShorten(body string) *httptest.ResponseRecorder {
+	rec := httptest.NewRecorder()
+	ShortUrlHandler(rec, httptest.NewRequest(http.MethodPost, "/shorten", strings.NewReader(body)))
+	return rec
+}
+
+func getRedirect(code string) *httptest.ResponseRecorder {
+	rec := httptest.NewRecorder()
+	redirectUrlHandler(rec, httptest.NewRequest(http.MethodGet, "/redirect/"+code, nil))
+	return rec
+}
+
+// shorten returns the code for url, failing the test on any other outcome.
+func shorten(t *testing.T, url string) string {
+	t.Helper()
+
+	rec := postShorten(fmt.Sprintf(`{"url":%q}`, url))
+	var res struct {
+		ShortURL string `json:"short_url"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &res); err != nil || rec.Code != http.StatusOK {
+		t.Errorf("shorten %s: status %d, body %q", url, rec.Code, rec.Body)
+	}
+
+	return res.ShortURL
+}
+
+func resetDB(t *testing.T) {
+	t.Helper()
+	clear(urlDB)
+	t.Cleanup(func() { clear(urlDB) })
+}
+
+func TestConcurrentShortenAndRedirect(t *testing.T) {
+	resetDB(t)
+	var wg sync.WaitGroup
+
+	for client := range 50 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := range 100 {
+				url := fmt.Sprintf("https://example.com/%d/%d", client, i)
+				if got := getRedirect(shorten(t, url)).Header().Get("Location"); got != url {
+					t.Errorf("redirect = %q, want %q", got, url)
+				}
+			}
+		}()
+	}
+	wg.Wait()
+}
