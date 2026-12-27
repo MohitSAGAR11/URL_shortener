@@ -58,7 +58,7 @@ Request body:
 Response:
 
 ```json
-{ "short_url": "3f8a1c9d" }
+{ "short_url": "0e4b9d4e" }
 ```
 
 ```bash
@@ -68,14 +68,15 @@ curl -X POST http://localhost:3000/shorten \
 ```
 
 Returns `400 Bad Request` if the body is not valid JSON, is larger than 16 KiB,
-or `url` is not an absolute `http` or `https` URL.
+or `url` is not an absolute `http` or `https` URL. If other URLs hold every possible
+code of a URL, the answer is `500`, which practically never happens.
 
 ### `GET /redirect/{id}`
 
 Redirects to the original URL with a `302 Found`.
 
 ```bash
-curl -i http://localhost:3000/redirect/3f8a1c9d
+curl -i http://localhost:3000/redirect/0e4b9d4e
 ```
 
 Returns `404 Not Found` if the code is unknown.
@@ -112,12 +113,19 @@ This is a learning project, not production code:
 - **No persistence** — `urlDB` is an in-memory map; all links vanish on restart.
 - **MD5** — used only to derive short codes; it is not a security measure, and
   codes can be predicted from the URL.
+- **No settings** — the port is fixed at 3000.
+- **Loose routing** — the handlers don't check the request method, and every
+  unknown path answers `Hello, world!`.
 
 ## Tests
 
 ```bash
 go test -race ./...
 ```
+
+They cover many requests at the same time, two URLs that want the same short code,
+unknown codes, and good and bad input. `-race` needs a C compiler. Without one, run
+`go test ./...`.
 
 ## Possible next steps
 
