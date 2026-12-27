@@ -1,6 +1,8 @@
 package main
 
 import (
+	"crypto/md5"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -60,4 +62,52 @@ func TestConcurrentShortenAndRedirect(t *testing.T) {
 		}()
 	}
 	wg.Wait()
+}
+
+// takenBy stores another URL under code, which forces a collision.
+func takenBy(code string) {
+	urlDB[code] = URL{ID: code, OriginalURL: "https://other.example", ShortURL: code}
+}
+
+func md5Hex(s string) string {
+	sum := md5.Sum([]byte(s))
+	return hex.EncodeToString(sum[:])
+}
+
+func TestCollisionUsesLongerCode(t *testing.T) {
+	resetDB(t)
+	const url = "https://example.com/mine"
+	hash := md5Hex(url)
+	takenBy(hash[:8])
+	takenBy(hash[:9])
+
+	code := shorten(t, url)
+
+	if code != hash[:10] {
+		t.Errorf("code = %q, want %q", code, hash[:10])
+	}
+	if got := getRedirect(hash[:8]).Header().Get("Location"); got != "https://other.example" {
+		t.Errorf("first owner now redirects to %q", got)
+	}
+	if got := getRedirect(code).Header().Get("Location"); got != url {
+		t.Errorf("new code redirects to %q", got)
+	}
+	if again := shorten(t, url); again != code {
+		t.Errorf("same URL got %q then %q", code, again)
+	}
+}
+
+func TestEveryPrefixTakenAnswers500(t *testing.T) {
+	resetDB(t)
+	const url = "https://example.com/mine"
+	hash := md5Hex(url)
+	for n := 8; n <= len(hash); n++ {
+		takenBy(hash[:n])
+	}
+
+	rec := postShorten(`{"url":"` + url + `"}`)
+
+	if rec.Code != http.StatusInternalServerError {
+		t.Errorf("status = %d, body %q; want 500", rec.Code, rec.Body)
+	}
 }

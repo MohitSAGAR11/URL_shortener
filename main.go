@@ -24,28 +24,45 @@ var (
 	urlDB = make(map[string]URL)
 )
 
-func generateShortURL(OriginalURL string) string {
+const shortCodeLen = 8
+
+func hashURL(originalURL string) string {
 	hasher := md5.New()
-	hasher.Write([]byte(OriginalURL)) // it converts the originalURL string to a byte slice
+	hasher.Write([]byte(originalURL)) // it converts the originalURL string to a byte slice
 	fmt.Println("hasher: ", hasher)
 	data := hasher.Sum(nil)
 	hash := hex.EncodeToString(data)
-	fmt.Println("final string: ", hash[:8])
-	return hash[:8]
+	fmt.Println("final string: ", hash[:shortCodeLen])
+	return hash
 }
 
-func createURL(originalURL string) string {
-	shortURL := generateShortURL(originalURL)
-	id := shortURL // using the short URL as the ID for simplicity
+// createURL stores originalURL under the shortest prefix of its hash that no
+// other URL has taken. Links are never removed, so the same URL walks the same
+// prefixes and gets the same code back.
+func createURL(originalURL string) (string, error) {
+	hash := hashURL(originalURL)
+
 	urlMu.Lock()
 	defer urlMu.Unlock()
-	urlDB[id] = URL{
-		ID:           id,
-		OriginalURL:  originalURL,
-		ShortURL:     shortURL,
-		CreationDate: time.Now(),
+
+	for n := shortCodeLen; n <= len(hash); n++ {
+		code := hash[:n]
+		existing, taken := urlDB[code]
+		if taken && existing.OriginalURL != originalURL {
+			continue
+		}
+		if !taken {
+			urlDB[code] = URL{
+				ID:           code, // using the short URL as the ID for simplicity
+				OriginalURL:  originalURL,
+				ShortURL:     code,
+				CreationDate: time.Now(),
+			}
+		}
+		return code, nil
 	}
-	return shortURL
+
+	return "", errors.New("no free short code")
 }
 
 func getURL(id string) (URL, error) {
@@ -73,7 +90,12 @@ func ShortUrlHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	shortURL_ := createURL(data.URL)
+	shortURL_, err := createURL(data.URL)
+	if err != nil {
+		fmt.Println("Error creating short URL: ", err)
+		http.Error(w, "Could not create short URL", http.StatusInternalServerError)
+		return
+	}
 	response := struct {
 		ShortURL string `json:"short_url"`
 	}{ShortURL: shortURL_}
