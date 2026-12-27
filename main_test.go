@@ -144,3 +144,52 @@ func TestRequestsPrintNothing(t *testing.T) {
 		t.Errorf("stdout = %q, %v; want nothing", out, err)
 	}
 }
+
+func TestShortenRejectsBadInput(t *testing.T) {
+	bodies := map[string]string{
+		"empty body":       ``,
+		"not JSON":         `nope`,
+		"null":             `null`,
+		"missing url":      `{}`,
+		"wrong type":       `{"url":5}`,
+		"empty url":        `{"url":""}`,
+		"relative":         `{"url":"/path"}`,
+		"no scheme":        `{"url":"example.com"}`,
+		"javascript":       `{"url":"javascript:alert(1)"}`,
+		"ftp":              `{"url":"ftp://example.com"}`,
+		"no host":          `{"url":"http://"}`,
+		"port only":        `{"url":"http://:80"}`,
+		"opaque":           `{"url":"http:example.com"}`,
+		"newline":          `{"url":"http://example.com/\r\nX: y"}`,
+		"oversized":        `{"url":"https://example.com/` + strings.Repeat("a", 1<<20) + `"}`,
+		"oversized suffix": `{"url":"https://example.com"}` + strings.Repeat(" ", 1<<20),
+	}
+
+	for name, body := range bodies {
+		t.Run(name, func(t *testing.T) {
+			resetDB(t)
+
+			rec := postShorten(body)
+
+			if rec.Code != http.StatusBadRequest || len(urlDB) != 0 {
+				t.Errorf("status %d, %d links stored; want 400 and none", rec.Code, len(urlDB))
+			}
+		})
+	}
+}
+
+func TestShortenAcceptsAbsoluteHTTPURLs(t *testing.T) {
+	urls := []string{
+		"http://example.com",
+		"HTTPS://example.com/a?b=c&d='e'#f",
+		"http://[::1]:8080/",
+		"https://example.com/héllo/世界",
+	}
+
+	for _, url := range urls {
+		resetDB(t)
+		if code := shorten(t, url); len(code) != 8 {
+			t.Errorf("%s: code %q, want 8 characters", url, code)
+		}
+	}
+}

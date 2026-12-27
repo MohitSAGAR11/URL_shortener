@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
+	"net/url"
 	"sync"
 	"time"
 )
@@ -76,18 +78,41 @@ func RootHandler(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprintf(w, "Hello, world!")
 }
 
-func ShortUrlHandler(w http.ResponseWriter, r *http.Request) {
+// maxBodyBytes is far more than a request holding one URL needs.
+const maxBodyBytes = 16 << 10
+
+// decodeURL reads the request body and returns its URL, which must be an
+// absolute http or https one.
+func decodeURL(w http.ResponseWriter, r *http.Request) (string, error) {
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBodyBytes))
+	if err != nil {
+		return "", errors.New("Invalid request body")
+	}
+
 	var data struct {
 		URL string `json:"url"`
 	}
+	if err := json.Unmarshal(body, &data); err != nil {
+		return "", errors.New("Invalid request body")
+	}
 
-	err := json.NewDecoder(r.Body).Decode(&data)
+	// url.Parse lowercases the scheme
+	u, err := url.Parse(data.URL)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
+		return "", errors.New("url must be an absolute http or https URL")
+	}
+
+	return data.URL, nil
+}
+
+func ShortUrlHandler(w http.ResponseWriter, r *http.Request) {
+	originalURL, err := decodeURL(w, r)
 	if err != nil {
-		http.Error(w, "Invalid request body", http.StatusBadRequest)
+		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
 
-	shortURL_, err := createURL(data.URL)
+	shortURL_, err := createURL(originalURL)
 	if err != nil {
 		fmt.Println("Error creating short URL: ", err)
 		http.Error(w, "Could not create short URL", http.StatusInternalServerError)
